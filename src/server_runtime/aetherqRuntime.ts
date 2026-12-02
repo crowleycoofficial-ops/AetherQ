@@ -56,9 +56,22 @@ function computeDefaultSeries(): number[] {
   return sim.rawTimeSeries.slice(0, 260);
 }
 
-function hashSeriesSha256(series: readonly number[], title: string): string {
-  const sample = series.slice(0, 260).map((x) => Number(x).toFixed(6)).join(',');
-  return createHash('sha256').update(`${title}|${sample}`, 'utf-8').digest('hex');
+export function checkedSeries(series: unknown, min: number): number[] {
+  if (!Array.isArray(series) || series.length < min || series.length > 100000 ||
+      series.some(x => typeof x !== 'number' || !Number.isFinite(x) || Math.abs(x) > 1e100))
+    throw new Error('Série explicite invalide ou insuffisante.');
+  return series.map(x => x === 0 ? 0 : x);
+}
+export function hashSeriesSha256(series: readonly number[]): string {
+  const values=checkedSeries(series,1);
+  const bytes=Buffer.alloc(values.length*8);
+  values.forEach((v,i)=>bytes.writeDoubleBE(v,i*8));
+  return createHash('sha256').update('aetherq.series.f64be.v1\0').update(bytes).digest('hex');
+}
+function sourceDigest(value: unknown): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !/^[0-9a-f]{64}$/i.test(value)) throw new Error('SHA-256 source invalide.');
+  return value.toLowerCase();
 }
 
 export class AetherQServerRuntime {
@@ -377,18 +390,16 @@ export class AetherQServerRuntime {
     provenance?: string;
   }): Promise<{ result: ExperimentAResult; state: ServerRuntimeStatePayload }> {
     await this.ensureReady();
-    const series =
-      Array.isArray(params?.series) && params.series.length >= 40
-        ? params.series.slice(0, 320)
-        : computeDefaultSeries();
+    const series = checkedSeries(params?.series, 120);
     const title = params?.title?.trim() || 'Série IQ / Observable Active';
-    const provenance = params?.provenance?.trim() || 'synthetic_simulation';
-    const datasetSha256 = params?.sha256?.trim() || hashSeriesSha256(series, title);
+    const provenance = params?.provenance?.trim() || 'unknown';
+    const sourceFileSha256=sourceDigest(params?.sha256);
+    const datasetSha256=hashSeriesSha256(series);
 
     const { result: raw } = await this.computeQueue.runPythonWorker<ExperimentAResult>(
       'experiment_a_signatures',
       'experiment_a_signatures',
-      { series, title },
+      { series, title, provenance, sourceFileSha256 },
       (res) =>
         `Exp. A (${res.title}) : ${res.fullAnalysis.winningModel}, Z=${res.fullAnalysis.surrogateZScore}, contrôle M0 faux-positif=${res.negativeControlM0.falsePositiveTriggered}`
     );
@@ -399,7 +410,7 @@ export class AetherQServerRuntime {
       datasetSha256,
       datasetTitle: title,
       provenanceClass: provenance,
-      params: { sampleCount: series.length, m: 3, tauMode: 'ami', surrogates: 6 },
+      params: { sampleCount: series.length, m: 3, tauMode: 'ami', surrogates: 19, sourceFileSha256Declared: sourceFileSha256, provenanceVerified: false },
       results: raw,
     });
 
@@ -410,6 +421,7 @@ export class AetherQServerRuntime {
 
   /** Expérience B : Comparaison inter-datasets multi-acquisitions pour invariants communs. */
   async runExperimentB(params?: {
+    includeSyntheticControls?: boolean;
     datasets?: Array<{
       title: string;
       provenance: string;
@@ -418,33 +430,24 @@ export class AetherQServerRuntime {
     }>;
   }): Promise<{ result: ExperimentBResult; state: ServerRuntimeStatePayload }> {
     await this.ensureReady();
-    const inputSets =
-      Array.isArray(params?.datasets) && params.datasets.length > 0
-        ? params.datasets.map((d) => ({
-            title: d.title,
-            provenance: d.provenance,
-            sha256: d.sha256 || hashSeriesSha256(d.series, d.title),
-            series: d.series.slice(0, 240),
-          }))
-        : [
-            {
-              title: 'Flux Actif AETHER-Q',
-              provenance: 'synthetic_simulation',
-              sha256: hashSeriesSha256(computeDefaultSeries(), 'Flux Actif AETHER-Q'),
-              series: computeDefaultSeries(),
-            },
-          ];
+    const includeSyntheticControls=params?.includeSyntheticControls===true;
+    if (!Array.isArray(params?.datasets) || params.datasets.length < (includeSyntheticControls?1:2) || params.datasets.length > (includeSyntheticControls?2:4))
+      throw new Error('Séries explicites requises, contrôles synthétiques uniquement sur demande.');
+    const inputSets=params.datasets.map(d=>{
+      const series=checkedSeries(d.series,40);
+      return {title:d.title,provenance:d.provenance || 'unknown',sha256:hashSeriesSha256(series),sourceFileSha256:sourceDigest(d.sha256),series};
+    });
 
     const { result: raw } = await this.computeQueue.runPythonWorker<ExperimentBResult>(
       'experiment_b_inter_datasets',
       'experiment_b_inter_datasets',
-      { datasets: inputSets },
+      { datasets: inputSets, includeSyntheticControls },
       (res) =>
         `Exp. B (${res.datasetsCompared} jeux) : σ(D2)=${res.invariantSpread.d2Std}, σ(λ)=${res.invariantSpread.lambdaStd}`
     );
 
     const combinedSha = createHash('sha256')
-      .update(inputSets.map((d) => d.sha256).join('|'), 'utf-8')
+      .update(raw.profiles.map((d) => d.sha256).join('|'), 'utf-8')
       .digest('hex');
 
     const ledgerEntry = await this.store.appendLedgerEntry({
@@ -452,8 +455,8 @@ export class AetherQServerRuntime {
       algorithmVersion: raw.algorithmVersion,
       datasetSha256: combinedSha,
       datasetTitle: inputSets.map((d) => d.title).join(' vs '),
-      provenanceClass: inputSets.map((d) => d.provenance).join('+'),
-      params: { datasetsCount: raw.datasetsCompared },
+      provenanceClass: raw.profiles.map((d) => d.provenance).join('+'),
+      params: { datasetsCount: raw.datasetsCompared, includeSyntheticControls, provenanceVerified: false },
       results: raw,
     });
 
@@ -470,18 +473,16 @@ export class AetherQServerRuntime {
     provenance?: string;
   }): Promise<{ result: ExperimentCResult; state: ServerRuntimeStatePayload }> {
     await this.ensureReady();
-    const series =
-      Array.isArray(params?.series) && params.series.length >= 80
-        ? params.series.slice(0, 320)
-        : computeDefaultSeries();
+    const series = checkedSeries(params?.series, 80);
     const title = params?.title?.trim() || 'Observable Active';
-    const provenance = params?.provenance?.trim() || 'synthetic_simulation';
-    const datasetSha256 = params?.sha256?.trim() || hashSeriesSha256(series, title);
+    const provenance = params?.provenance?.trim() || 'unknown';
+    const sourceFileSha256=sourceDigest(params?.sha256);
+    const datasetSha256=hashSeriesSha256(series);
 
     const { result: raw } = await this.computeQueue.runPythonWorker<ExperimentCResult>(
       'experiment_c_parameter_sweep',
       'experiment_c_parameter_sweep',
-      { series, title },
+      { series, title, provenance, sourceFileSha256 },
       (res) =>
         `Exp. C (${res.configurationsTested} configs) : dominant=${res.dominantModel}, stabilité=${(
           res.modelStabilityRatio * 100
@@ -494,7 +495,7 @@ export class AetherQServerRuntime {
       datasetSha256,
       datasetTitle: title,
       provenanceClass: provenance,
-      params: { dims: [2, 3, 4], tauMethods: ['ami', 'fixed_3', 'fixed_6'] },
+      params: { dims: [2, 3, 4], tauMethods: ['ami', 'fixed_3', 'fixed_6'], sampleCount: series.length, sourceFileSha256Declared: sourceFileSha256, provenanceVerified: false },
       results: raw,
     });
 
@@ -606,7 +607,7 @@ export class AetherQServerRuntime {
           }
 
           if (decision.toolName === 'experiment_a_signatures') {
-            const expA = await this.runExperimentA({ title: 'Série Orchestrée Expérience A' });
+            const expA = await this.runExperimentA({ title: 'Série synthétique orchestrée A', series: computeDefaultSeries(), provenance: 'synthetic_simulation' });
             return {
               step,
               reasoning: decision.reasoning,
@@ -618,7 +619,7 @@ export class AetherQServerRuntime {
           }
 
           if (decision.toolName === 'experiment_b_inter_datasets') {
-            const expB = await this.runExperimentB();
+            const expB = await this.runExperimentB({datasets:[{title:'Série synthétique orchestrée B',series:computeDefaultSeries(),provenance:'synthetic_simulation'}],includeSyntheticControls:true});
             return {
               step,
               reasoning: decision.reasoning,
@@ -630,7 +631,7 @@ export class AetherQServerRuntime {
           }
 
           if (decision.toolName === 'experiment_c_parameter_sweep') {
-            const expC = await this.runExperimentC({ title: 'Série Orchestrée Expérience C' });
+            const expC = await this.runExperimentC({ title: 'Série synthétique orchestrée C', series: computeDefaultSeries(), provenance: 'synthetic_simulation' });
             return {
               step,
               reasoning: decision.reasoning,
