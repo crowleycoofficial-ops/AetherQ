@@ -22,10 +22,28 @@ import os
 import random
 import signal
 import sys
+import struct
 import time
 from typing import Any, Dict, List, Sequence, Tuple
 
-ALGORITHM_VERSION = "aetherq.sci_worker.v2.0.0"
+ALGORITHM_VERSION = "aetherq.sci_worker.v2.1.0"
+MAX_SAMPLES = 100000
+
+def checked_series(series, minimum=40):
+    if not isinstance(series, list) or not minimum <= len(series) <= MAX_SAMPLES:
+        raise ValueError(f"Série explicite de {minimum} à {MAX_SAMPLES} échantillons requise.")
+    if any(type(x) not in (int, float) or not math.isfinite(x) or abs(x)>1e100 for x in series):
+        raise ValueError("Échantillon non numérique, non fini ou hors plage.")
+    return [float(x) for x in series]
+
+def series_sha256(series):
+    h=hashlib.sha256(b"aetherq.series.f64be.v1\0")
+    for x in series:
+        h.update(struct.pack(">d", 0.0 if x == 0 else x))
+    return h.hexdigest()
+
+def input_record(series, payload, windows):
+    return {"seriesSha256":series_sha256(series), "sampleCount":len(series), "hashEncoding":"aetherq.series.f64be.v1", "analysisWindows":windows, "declaredProvenance":str(payload.get("provenance") or "unknown"), "sourceFileSha256Declared":payload.get("sourceFileSha256"), "provenanceVerified":False}
 
 # Réponse propre à SIGTERM avant éventuel SIGKILL du superviseur Node
 signal.signal(signal.SIGTERM, lambda _sig, _frame: sys.exit(143))
@@ -118,7 +136,7 @@ def _estimate_rosenstein_lambda(
     traj: Sequence[Sequence[float]],
     theiler_window: int = 8,
     max_horizon: int = 12,
-    dt: float = 0.05,
+    dt: float = 1.0,
 ) -> float:
     n_pts = len(traj)
     if n_pts < max_horizon + theiler_window + 6:
@@ -259,7 +277,7 @@ def _analyze_series_core(
     num_surrogates: int = 6,
     seed: int = 42,
 ) -> Dict[str, Any]:
-    clean = [float(x) for x in series if math.isfinite(float(x))]
+    clean = checked_series(list(series))
     if len(clean) < 40:
         raise ValueError("Série insuffisante (< 40 échantillons finis).")
 
@@ -296,7 +314,10 @@ def _analyze_series_core(
 
     surr_mean, surr_std = _mean_std(surr_lambdas)
     z_score = (lambda_obs - surr_mean) / max(1e-4, surr_std)
-    rejects_h0 = z_score > 2.0 and lambda_obs > 0.02
+    # Exploratory score, not a calibrated significance claim. Rank p is one-sided.
+    rank_p = (1 + sum(x >= lambda_obs for x in surr_lambdas)) / (1 + len(surr_lambdas))
+    screening_flag = z_score > 2.0 and lambda_obs > 0.001
+    rejects_h0 = len(surr_lambdas) >= 19 and rank_p <= 0.05 and screening_flag
 
     # Arbitrage concurrent M0 / M1 / M2
     score_m0 = max(5.0, 75.0 * (1.0 - abs(acf1)) * (1.0 - min(1.0, abs(z_score) / 3.0)))
@@ -327,6 +348,11 @@ def _analyze_series_core(
         "surrogateStdLambda": round(surr_std, 5),
         "surrogateZScore": round(z_score, 3),
         "rejectsLinearH0": bool(rejects_h0),
+        "surrogateRankP": rank_p,
+        "surrogateCount": len(surr_lambdas),
+        "exploratoryScreeningFlag": screening_flag,
+        "lambdaUnit": "per_sample",
+        "modelSelectionScope": "heuristic_screening_not_physical_identification",
         "winningModel": winning,
         "competingScores": {
             "M0_MARKOVIAN": round(score_m0, 2),
@@ -372,23 +398,22 @@ def _generate_control_series(kind: str, n: int = 240, seed: int = 101) -> List[f
 
 def run_experiment_a(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Expérience A : Recherche de signatures déterministes face aux surrogates et contrôles M0/M1."""
-    series = payload.get("series")
-    if not isinstance(series, list) or len(series) < 40:
-        series = _generate_control_series("rossler", n=240, seed=17)
+    series = checked_series(payload.get("series"), 120)
     title = str(payload.get("title") or "Série IQ / Observable Active")
 
     # Analyse complète + vérification par moitiés (contrôle de stationnarité)
-    full = _analyze_series_core(series[:240], m=3, tau_mode="ami", num_surrogates=6, seed=42)
-    half_len = max(60, min(len(series) // 2, 160))
-    first_half = _analyze_series_core(series[:half_len], m=3, tau_mode="ami", num_surrogates=5, seed=43)
-    second_half = _analyze_series_core(series[-half_len:], m=3, tau_mode="ami", num_surrogates=5, seed=44)
+    window=series[:240]
+    full = _analyze_series_core(window, m=3, tau_mode="ami", num_surrogates=19, seed=42)
+    half_len=len(window)//2
+    first_half = _analyze_series_core(window[:half_len], m=3, tau_mode="ami", num_surrogates=5, seed=43)
+    second_half = _analyze_series_core(window[half_len:], m=3, tau_mode="ami", num_surrogates=5, seed=44)
 
     # Contrôle négatif synthétique M0 (bruit blanc) pour calibrer le taux de faux positifs
     control_m0 = _analyze_series_core(
         _generate_control_series("markov_noise", n=200, seed=99),
         m=3,
         tau_mode="ami",
-        num_surrogates=5,
+        num_surrogates=19,
         seed=45,
     )
 
@@ -400,6 +425,7 @@ def run_experiment_a(payload: Dict[str, Any]) -> Dict[str, Any]:
         "algorithmVersion": ALGORITHM_VERSION,
         "title": title,
         "signatureDetected": signature_detected,
+        "inputEvidence":input_record(series,payload,[[0,len(window)],[0,half_len],[half_len,len(window)]]),
         "stationarityConsistent": consistent_halves,
         "fullAnalysis": full,
         "splitValidation": {
@@ -414,39 +440,29 @@ def run_experiment_a(payload: Dict[str, Any]) -> Dict[str, Any]:
             "falsePositiveTriggered": control_m0["rejectsLinearH0"],
         },
         "epistemicCaution": (
-            "Attention : détecter une signature mathématique non linéaire (Z > 2 face aux surrogates FFT) "
-            "rejette le bruit linéaire stationnaire, mais ne démontre aucun mécanisme quantique spécifique "
-            "sans contrôles expérimentaux et modèles concurrents M0/M1 conservés."
+            "Test de rang unilatéral sur 19 surrogates FFT, conditionnel à leur échangeabilité ; "
+            "les scores M0/M1/M2 et la stationnarité par moitiés restent heuristiques. "
+            "Aucune identification de mécanisme quantique ni validation de provenance."
         ),
     }
 
 
 def run_experiment_b(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Expérience B : Comparaison inter-datasets pour rechercher des invariants communs."""
-    raw_datasets = payload.get("datasets") or []
-    datasets: List[Dict[str, Any]] = []
+    raw_datasets = payload.get("datasets")
+    if not isinstance(raw_datasets,list) or not 1<=len(raw_datasets)<=4:
+        raise ValueError("1 à 4 séries explicites requises.")
+    datasets=[]
     for ds in raw_datasets:
-        if isinstance(ds, dict) and isinstance(ds.get("series"), list) and len(ds["series"]) >= 40:
-            datasets.append(ds)
-
-    if len(datasets) < 2:
-        # Ajoute des acquisitions de référence distinctes si une seule série active est fournie
-        datasets.append(
-            {
-                "title": "Contrôle Synthétique M1 (Bain AR2)",
-                "provenance": "synthetic_control",
-                "sha256": hashlib.sha256(b"ctrl_m1_ar2").hexdigest(),
-                "series": _generate_control_series("ar2_colored", n=220, seed=301),
-            }
-        )
-        datasets.append(
-            {
-                "title": "Contrôle Synthétique M0 (Bruit Markov)",
-                "provenance": "synthetic_control",
-                "sha256": hashlib.sha256(b"ctrl_m0_white").hexdigest(),
-                "series": _generate_control_series("markov_noise", n=220, seed=302),
-            }
-        )
+        if not isinstance(ds,dict):raise ValueError("Dataset invalide.")
+        datasets.append({**ds,"series":checked_series(ds.get("series"))})
+    controls=payload.get("includeSyntheticControls") is True
+    if controls:
+        if len(datasets)>2:raise ValueError("Deux séries maximum en mode contrôles.")
+        for title,kind,seed in [("Contrôle synthétique M1","ar2_colored",301),("Contrôle synthétique M0","markov_noise",302)]:
+            datasets.append({"title":title,"provenance":"synthetic_control","series":_generate_control_series(kind,n=220,seed=seed)})
+    elif len(datasets)<2:
+        raise ValueError("Deux séries ou mode contrôles synthétiques explicite requis.")
 
     profiles: List[Dict[str, Any]] = []
     for idx, ds in enumerate(datasets[:4]):
@@ -457,7 +473,8 @@ def run_experiment_b(payload: Dict[str, Any]) -> Dict[str, Any]:
             {
                 "title": str(ds.get("title") or f"Dataset #{idx + 1}"),
                 "provenance": str(ds.get("provenance") or "unknown"),
-                "sha256": str(ds.get("sha256") or ""),
+                "sha256": series_sha256(ds["series"]),
+                "inputEvidence":input_record(ds["series"],ds,[[0,min(220,len(ds["series"]))]]),
                 "winningModel": res["winningModel"],
                 "lambdaMax": res["lambdaMax"],
                 "d2": res["d2"],
@@ -487,7 +504,9 @@ def run_experiment_b(payload: Dict[str, Any]) -> Dict[str, Any]:
             "memoryIndexStd": round(std_mem, 4),
             "distinctWinningModels": models_seen,
         },
-        "sharedInvariantDetected": shared_invariant,
+        "sharedInvariantDetected": shared_invariant and not controls,
+        "comparisonScope":"explicit_synthetic_controls" if controls else "declared_inputs_only",
+        "heuristicSimilarity":shared_invariant,
         "epistemicCaution": (
             "La proximité d'invariants géométriques (D2, λ_max) entre deux acquisitions de provenance différente "
             "n'établit pas une origine physique commune sans appariement des conditions instrumentales."
@@ -497,9 +516,7 @@ def run_experiment_b(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def run_experiment_c(payload: Dict[str, Any]) -> Dict[str, Any]:
     """Expérience C : Balayage paramétrique (fenêtres, dimension m, délai tau) et stabilité."""
-    series = payload.get("series")
-    if not isinstance(series, list) or len(series) < 80:
-        series = _generate_control_series("rossler", n=260, seed=55)
+    series = checked_series(payload.get("series"), 80)
     title = str(payload.get("title") or "Observable Active")
 
     n_avail = len(series)
@@ -546,7 +563,8 @@ def run_experiment_c(payload: Dict[str, Any]) -> Dict[str, Any]:
     for row in grid:
         wm = row["winningModel"]
         model_counts[wm] = model_counts.get(wm, 0) + 1
-    dominant_model = max(model_counts.items(), key=lambda kv: kv[1])[0] if model_counts else "M0_MARKOVIAN"
+    if not grid:raise ValueError("Aucune configuration analysable.")
+    dominant_model = max(model_counts.items(), key=lambda kv: kv[1])[0]
     stability_ratio = (model_counts.get(dominant_model, 0) / len(grid)) if grid else 0.0
     _, lambda_std = _mean_std([r["lambdaMax"] for r in grid])
     _, d2_std = _mean_std([r["d2"] for r in grid])
@@ -560,7 +578,9 @@ def run_experiment_c(payload: Dict[str, Any]) -> Dict[str, Any]:
         "modelStabilityRatio": round(stability_ratio, 4),
         "lambdaSensitivityStd": round(lambda_std, 5),
         "d2SensitivityStd": round(d2_std, 4),
-        "gridResults": grid[:18],
+        "gridResults": grid,
+        "inputEvidence":input_record(series,payload,[[0,w] for w in windows]),
+        "configurationsPlanned":len(windows)*len(dims)*len(tau_configs),
         "epistemicCaution": (
             "La sensibilité des invariants à (fenêtre, m, tau) vérifie si un verdict résiste aux choix "
             "de reconstruction ; un verdict instable doit être considéré comme non concluant."
@@ -598,7 +618,7 @@ def main() -> None:
     else:
         raise ValueError(f"Commande worker Python inconnue : {command}")
 
-    sys.stdout.write(json.dumps(out))
+    sys.stdout.write(json.dumps(out,allow_nan=False))
     sys.stdout.flush()
 
 
