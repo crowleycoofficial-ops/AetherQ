@@ -504,7 +504,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
     setOrchestrationError(null);
     setBusyAction('reset');
     try {
-      const resp = await fetch('/api/runtime/reset', { method: 'POST' });
+      const resp = await fetch('/api/runtime/reset', { method: 'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
       const payload = await readJsonResponse<ServerRuntimeStatePayload>(resp);
       applyServerState(payload);
       setExternalComparison(null);
