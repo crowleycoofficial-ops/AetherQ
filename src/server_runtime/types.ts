@@ -84,7 +84,21 @@ export interface LedgerIntegrityStatus {
   reason: string;
 }
 
+export interface InputEvidence {
+  seriesSha256: string;
+  sampleCount: number;
+  hashEncoding: string;
+  analysisWindows: number[][];
+  declaredProvenance: string;
+  sourceFileSha256Declared: string | null;
+  provenanceVerified: false;
+}
+
 export interface ExperimentSeriesMetrics {
+  surrogateRankP?: number;
+  surrogateCount?: number;
+  lambdaUnit?: 'per_sample';
+  modelSelectionScope?: string;
   sampleCount: number;
   tau: number;
   embeddingDimM: number;
@@ -109,6 +123,7 @@ export interface ExperimentAResult {
   algorithmVersion: string;
   title: string;
   signatureDetected: boolean;
+  inputEvidence?: InputEvidence;
   stationarityConsistent: boolean;
   fullAnalysis: ExperimentSeriesMetrics;
   splitValidation: {
@@ -127,6 +142,7 @@ export interface ExperimentAResult {
 }
 
 export interface ExperimentBProfile {
+  inputEvidence?: InputEvidence;
   title: string;
   provenance: string;
   sha256: string;
@@ -141,6 +157,8 @@ export interface ExperimentBResult {
   experiment: 'EXP_B_INTER_DATASET';
   algorithmVersion: string;
   datasetsCompared: number;
+  comparisonScope?: 'explicit_synthetic_controls' | 'declared_inputs_only';
+  heuristicSimilarity?: boolean;
   profiles: ExperimentBProfile[];
   invariantSpread: {
     lambdaStd: number;
@@ -169,6 +187,8 @@ export interface ExperimentCResult {
   algorithmVersion: string;
   title: string;
   configurationsTested: number;
+  configurationsPlanned?: number;
+  inputEvidence?: InputEvidence;
   dominantModel: string;
   modelStabilityRatio: number;
   lambdaSensitivityStd: number;

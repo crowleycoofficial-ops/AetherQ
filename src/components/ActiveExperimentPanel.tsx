@@ -213,7 +213,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
 
   const activeSeriesContext = useMemo(() => {
     const targetSim =
-      activeDataset && activeDataset.rows.length >= 40
+      activeDataset
         ? analyzeNormalizedDataset(activeDataset, isBlindMasked ? maskedTitle : undefined)
         : simulation;
     const title = isBlindMasked
@@ -224,7 +224,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
       ? undefined
       : activeDataset?.manifest.file_sha256;
     return {
-      series: targetSim.rawTimeSeries.slice(0, 260),
+      series: targetSim.rawTimeSeries,
       title,
       provenance,
       sha256,
@@ -362,6 +362,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          includeSyntheticControls: true, // Explicit reference-control mode, not independent experimental datasets.
           datasets: [
             {
               title: activeSeriesContext.title,
@@ -503,7 +504,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
     setOrchestrationError(null);
     setBusyAction('reset');
     try {
-      const resp = await fetch('/api/runtime/reset', { method: 'POST' });
+      const resp = await fetch('/api/runtime/reset', { method: 'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
       const payload = await readJsonResponse<ServerRuntimeStatePayload>(resp);
       applyServerState(payload);
       setExternalComparison(null);
@@ -895,21 +896,23 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
                       : 'bg-emerald-950/70 border-emerald-700 text-emerald-200'
                   }`}
                 >
-                  {expAResult.signatureDetected ? 'H0 LINÉAIRE REJETÉE' : 'COMPATIBLE M0/M1'}
+                  {expAResult.signatureDetected ? 'H0 REJETÉE SOUS HYPOTHÈSES' : 'H0 NON REJETÉE'}
                 </span>
               )}
             </div>
             {expAResult ? (
               <div className="space-y-1.5 tabular-nums text-[11px] text-slate-300">
                 <div>
-                  Modèle retenu : <strong className="text-slate-100">{expAResult.fullAnalysis.winningModel}</strong>
+                  Classe heuristique : <strong className="text-slate-100">{expAResult.fullAnalysis.winningModel}</strong>
                 </div>
                 <div className="grid grid-cols-2 gap-1 text-slate-400">
-                  <span>λ_max = <strong className="text-cyan-300">{expAResult.fullAnalysis.lambdaMax}</strong></span>
+                  <span>λ_max ({expAResult.fullAnalysis.lambdaUnit || 'unité non documentée'}) = <strong className="text-cyan-300">{expAResult.fullAnalysis.lambdaMax}</strong></span>
                   <span>Z_surr = <strong className="text-cyan-300">{expAResult.fullAnalysis.surrogateZScore}</strong></span>
                   <span>D2 = <strong className="text-slate-200">{expAResult.fullAnalysis.d2}</strong></span>
-                  <span>Stationnarité = <strong className="text-slate-200">{expAResult.stationarityConsistent ? 'OK' : 'Variable'}</strong></span>
+                  <span>Concordance des moitiés = <strong className="text-slate-200">{expAResult.stationarityConsistent ? 'OK' : 'Variable'}</strong></span>
                 </div>
+                {expAResult.fullAnalysis.surrogateRankP !== undefined && <div>p de rang = {expAResult.fullAnalysis.surrogateRankP} ({expAResult.fullAnalysis.surrogateCount} surrogates). Portée conditionnelle.</div>}
+                {expAResult.inputEvidence && <div className="break-all text-[10px]">Série soumise : {expAResult.inputEvidence.sampleCount} points · SHA-256 {expAResult.inputEvidence.seriesSha256} · provenance déclarée, non vérifiée.</div>}
                 <div className="p-2 rounded bg-slate-950 border border-slate-800 text-[10px]">
                   Contrôle négatif M0 : {expAResult.negativeControlM0.winningModel} (Z=
                   {expAResult.negativeControlM0.surrogateZScore}, faux-positif=
@@ -934,7 +937,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
             className="p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-2 text-xs font-mono"
           >
             <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
-              <span className="font-bold text-cyan-300">Expérience B : Inter-Datasets</span>
+              <span className="font-bold text-cyan-300">Expérience B : Série + contrôles synthétiques</span>
               {expBResult && (
                 <span className="px-1.5 py-0.5 rounded text-[10px] bg-slate-950 border border-slate-700 text-slate-300">
                   {expBResult.datasetsCompared} jeux
@@ -950,7 +953,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
                 <div className="space-y-1 max-h-28 overflow-y-auto">
                   {expBResult.profiles.map((p, i) => (
                     <div key={`${p.title}-${i}`} className="p-1.5 rounded bg-slate-950 border border-slate-800 text-[10px] flex justify-between gap-2">
-                      <span className="truncate text-slate-200">{p.title}</span>
+                      <span className="truncate text-slate-200">{p.title} · {p.provenance} (déclarée)</span>
                       <span className="text-cyan-300 shrink-0">
                         {p.winningModel.split('_')[0]} | D2={p.d2} | Z={p.surrogateZScore}
                       </span>
@@ -984,7 +987,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
               <div className="space-y-1.5 tabular-nums text-[11px] text-slate-300">
                 <div>
                   Dominant : <strong className="text-purple-200">{expCResult.dominantModel}</strong> (
-                  {expCResult.configurationsTested} configs)
+                  {expCResult.configurationsTested}/{expCResult.configurationsPlanned ?? expCResult.configurationsTested} configs)
                 </div>
                 <div className="text-slate-400">
                   Sensibilité : σ(λ)=<strong className="text-slate-200">{expCResult.lambdaSensitivityStd}</strong> ·
