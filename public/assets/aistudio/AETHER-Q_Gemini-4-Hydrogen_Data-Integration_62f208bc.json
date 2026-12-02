@@ -1,0 +1,495 @@
+{
+  "document_id": "AETHER-Q-GEMINI-HYDROGEN-DATA-INTEGRATION",
+  "document_version": "1.0.0",
+  "created_date": "2026-11-22",
+  "language": "fr",
+  "target_model": {
+    "provider": "Google",
+    "model_name": "Gemini 4 Hydrogen",
+    "model_id": "gemini-4-hydrogen",
+    "intended_role": "recherche de jeux de données, audit d'intégration et génération de modifications dans le dépôt AETHER-Q",
+    "official_model_guide": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen",
+    "official_model_card": "https://deepmind.google/models/model-cards/gemini-4-hydrogen/",
+    "structured_json_output": true,
+    "notes": [
+      "Le modèle Hydrogen est documenté comme modèle d'exécution rapide pour les workflows de codage et d'agents.",
+      "L'identifiant de modèle documenté est gemini-4-hydrogen.",
+      "Pour les sorties JSON garanties par schéma, utiliser response_mime_type=application/json et un response_schema ; le mode JSON seul ne suffit pas à garantir la conformité."
+    ]
+  },
+  "project_context": {
+    "application_name": "AETHER-Q",
+    "purpose": "Analyser des séries temporelles de systèmes quantiques ouverts, signaux IQ, données de lecture de qubits, simulations et données externes en aveugle.",
+    "current_capabilities_reported_by_user": [
+      "Import aveugle CSV, JSON et TXT",
+      "Séries temporelles synthétiques hors ligne",
+      "Reconstruction de Takens, AMI, FNN, Rosenstein/Lyapunov",
+      "Surrogates FFT",
+      "Persistance Vietoris-Rips",
+      "EDMD/Koopman et indicateurs de mémoire temporelle",
+      "Tomographie de matrices de densité et contrôles de validité",
+      "Séparation explicite simulation synthétique / données externes"
+    ],
+    "important_limit": "Le code source actuel de l'application n'est pas joint à cette demande. Inspecter le dépôt, le framework et l'importeur existant avant toute modification. Ne pas supposer React, Vite, Next.js ou une structure de fichiers particulière."
+  },
+  "mission_for_gemini": {
+    "primary_goal": "Ajouter à AETHER-Q une bibliothèque de jeux de données publics et un importeur multi-format, en conservant la provenance et la séparation entre mesures expérimentales, simulations et données dérivées.",
+    "tasks": [
+      "Explorer les sources publiques listées dans data_sources.",
+      "Vérifier les licences, les fichiers réellement disponibles, les formats, les métadonnées et la nature exacte des mesures.",
+      "Prioriser les données IQ ou hétérodynes réellement expérimentales ; ne pas appeler 'raw IQ' des données moyennées, des populations, des figures ou des valeurs reconstruites.",
+      "Créer des adaptateurs de format compatibles avec l'architecture et les dépendances existantes de l'application.",
+      "Conserver les fichiers originaux en lecture seule et produire une représentation normalisée séparée.",
+      "Ajouter un panneau 'Bibliothèque de données' ou étendre l'importeur existant sans reconstruire l'application.",
+      "Ajouter tests unitaires, tests d'import, tests de provenance et un test navigateur de l'import aveugle.",
+      "Documenter les limites de chaque jeu et les transformations appliquées."
+    ],
+    "non_goals": [
+      "Ne pas prétendre qu'une série présentant une structure non linéaire démontre une non-localité quantique.",
+      "Ne pas convertir automatiquement des shot counts ou bitstrings en signaux IQ.",
+      "Ne pas mélanger les données synthétiques, simulées, expérimentales et dérivées dans une même catégorie.",
+      "Ne pas télécharger ni exécuter automatiquement des notebooks provenant d'archives externes.",
+      "Ne pas coder en dur des résultats, puretés, exposants, verdicts ou badges de certification."
+    ]
+  },
+  "data_sources": [
+    {
+      "dataset_id": "NIST-JOSEPHSON-DIGITAL-CONTROL-2023",
+      "priority": 1,
+      "title": "Coherence-limited digital control of a superconducting qubit using a Josephson pulse generator at 3 K",
+      "publisher": "National Institute of Standards and Technology (NIST)",
+      "landing_page": "https://catalog.data.gov/dataset/coherence-limited-digital-control-of-a-superconducting-qubit-using-a-josephson-pulse-gener",
+      "direct_data_url": "https://data.nist.gov/od/ds/mds2-2932/figures.zip",
+      "readme_url": "https://data.nist.gov/od/ds/mds2-2932/README_APL_specialissue_paper.txt",
+      "published_or_updated": "2023-02-09",
+      "formats": [
+        "ZIP",
+        "CSV",
+        "JSON"
+      ],
+      "data_character": "Données expérimentales principalement décrites comme tensions IQ hétérodynes moyennées, plus données de simulation de l'évolution d'un qubit soumis à des impulsions numériques.",
+      "recommended_use": [
+        "Tester l'import des données I/Q moyennées.",
+        "Étudier des balayages de paramètres et la réponse de qubits transmon.",
+        "Comparer données expérimentales et simulation en conservant deux étiquettes distinctes."
+      ],
+      "limitations": [
+        "Les données sont décrites comme moyennées ; ne pas les traiter comme des acquisitions IQ single-shot ou comme des formes d'onde brutes sans vérifier le contenu de l'archive.",
+        "Lire le README avant de mapper les colonnes.",
+        "Les données de simulation présentes dans l'archive doivent porter provenance_class=simulation."
+      ],
+      "license_or_access": "Accès public ; licence NIST Open Data indiquée dans les métadonnées.",
+      "recommended_status": "À intégrer en premier après inspection du README et de l'archive."
+    },
+    {
+      "dataset_id": "NIST-MM-WAVE-READOUT-2026",
+      "priority": 2,
+      "title": "Data for Millimeter Wave Readout of a Superconducting Qubit",
+      "publisher": "National Institute of Standards and Technology (NIST)",
+      "landing_page": "https://catalog.data.gov/dataset/data-for-millimeter-wave-readout-of-a-superconducting-qubit",
+      "related_preprint": "https://doi.org/10.48550/arXiv.2603.13837",
+      "published_or_updated": "2026-04-21",
+      "resource_count": 29,
+      "formats_reported": [
+        "HDF5/H5PY",
+        "XLS/XLSX",
+        "Jupyter Notebook",
+        "TXT"
+      ],
+      "data_character": "Ressources expérimentales et données/code de simulation associés aux figures d'un travail sur la lecture millimétrique d'un qubit supraconducteur.",
+      "recommended_use": [
+        "Importer les tableaux de données expérimentales et les ressources HDF5 identifiées dans le README.",
+        "Comparer figures expérimentales et simulations uniquement lorsque la provenance est spécifiée.",
+        "Créer un adaptateur HDF5 si les fichiers contiennent des séries structurées utiles."
+      ],
+      "limitations": [
+        "Le catalogue contient 29 ressources de types différents ; toutes ne sont pas des séries temporelles ni des données IQ.",
+        "Inspecter README, notebooks et métadonnées pour identifier les fichiers expérimentaux, simulés et les tableaux de figures.",
+        "Ne pas supposer que chaque fichier HDF5 contient des échantillons I/Q."
+      ],
+      "license_or_access": "Accès public ; vérifier la licence et les conditions au niveau des fichiers.",
+      "recommended_status": "Deuxième source à explorer ; sélectionner seulement les ressources qui conviennent au pipeline temporel."
+    },
+    {
+      "dataset_id": "ZENODO-SINGLE-SHOT-THERMAL-READOUT-2023",
+      "priority": 3,
+      "title": "Data for Single-Shot Readout of a Superconducting Qubit Using a Thermal Detector",
+      "publisher": "Zenodo",
+      "landing_page": "https://zenodo.org/records/10000511",
+      "published": "2023-10-13",
+      "version": "v2",
+      "reported_archive_size": "922.9 MB",
+      "formats": [
+        "ZIP"
+      ],
+      "data_character": "Données et code utilisés pour produire les figures de l'article sur la lecture single-shot d'un qubit supraconducteur avec détecteur thermique.",
+      "recommended_use": [
+        "Candidat pour tester des données de lecture single-shot, après lecture du README et inspection du schéma réel.",
+        "Évaluer les distributions par tir et les performances de discrimination si les fichiers les exposent."
+      ],
+      "limitations": [
+        "Archive volumineuse ; ne pas la charger intégralement en mémoire navigateur.",
+        "La page de dépôt décrit données et code de figures, mais ne permet pas à elle seule de garantir que les fichiers contiennent des traces IQ brutes.",
+        "Vérifier le format interne, le volume, les métadonnées et la licence avant import."
+      ],
+      "license_or_access": "Dépôt public Zenodo ; vérifier la licence indiquée sur la version téléchargée.",
+      "recommended_status": "Candidat important, mais inspection locale de l'archive obligatoire avant intégration."
+    },
+    {
+      "dataset_id": "ZENODO-LONGITUDINAL-NONLINEAR-READOUT-2025",
+      "priority": 4,
+      "title": "Dataset for Longitudinal and nonlinear coupling for high-fidelity readout of a superconducting qubit",
+      "publisher": "Zenodo",
+      "landing_page": "https://zenodo.org/records/15957274",
+      "doi": "10.5281/zenodo.15957274",
+      "published": "2025-07-16",
+      "formats": [
+        "MAT"
+      ],
+      "reported_files": [
+        "fig2a.mat",
+        "fig3.mat",
+        "fig4b.mat",
+        "fig4c.mat",
+        "fig4d.mat",
+        "fig4e.mat"
+      ],
+      "data_character": "Tableaux numériques associés aux figures d'une étude sur le couplage longitudinal/non linéaire et la lecture de qubits supraconducteurs.",
+      "recommended_use": [
+        "Benchmark de données de figure et comparaisons quantitatives de lecture.",
+        "Tester l'import de tableaux MATLAB.",
+        "Ne pas l'utiliser comme jeu de traces IQ chronologiques sans inspection."
+      ],
+      "limitations": [
+        "Les fichiers MAT semblent principalement soutenir des figures ; leur présence ne signifie pas qu'ils contiennent des traces temporelles brutes.",
+        "Parser les variables, dimensions et unités avant de les proposer au moteur de chaos."
+      ],
+      "license_or_access": "Dépôt public Zenodo ; contrôler la licence sur la fiche du dépôt.",
+      "recommended_status": "Source complémentaire pour tableaux de référence, pas priorité pour raw IQ."
+    },
+    {
+      "dataset_id": "QUBIT-DATA-CATALOG",
+      "priority": 5,
+      "title": "Qubit Data — Published Quantum-Device Datasets",
+      "publisher": "QIA / Heuremen LLC (catalogue tiers)",
+      "landing_page": "https://indahl.ai/qia/data",
+      "data_character": "Index curaté de publications et dépôts de données concernant qubits supraconducteurs, ions piégés, atomes neutres, centres NV, spin qubits, boîtes quantiques, photonique et capteurs.",
+      "recommended_use": [
+        "Découvrir d'autres dépôts avec fichiers téléchargeables.",
+        "Rechercher par plateforme, type de qubit et format.",
+        "Suivre les liens vers la source primaire (Zenodo, Figshare, Dryad ou dépôt institutionnel)."
+      ],
+      "limitations": [
+        "Catalogue tiers, pas la source canonique des mesures.",
+        "Vérifier systématiquement le dépôt original, la licence, la version et la description des données.",
+        "Ne pas prendre la date d'indexation pour la date de création du jeu de données."
+      ],
+      "recommended_status": "Outil de découverte ; citer et importer les dépôts primaires."
+    }
+  ],
+  "platform_access_constraints": [
+    {
+      "provider": "IBM Quantum",
+      "constraint": "IBM indique dans son guide de migration Qiskit 2.0 que qiskit.pulse a été retiré et que les QPU IBM ne proposent plus l'accès pulse-level. Ne pas développer un connecteur promettant des données OpenPulse IQ brutes en direct via le service QPU IBM courant sans preuve d'un accès explicitement disponible pour le backend et le compte concernés.",
+      "references": [
+        "https://quantum.cloud.ibm.com/docs/en/guides/qiskit-2.0",
+        "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/0.26/ibm-backend"
+      ],
+      "implementation_rule": "Marquer IBM en `counts_or_bitstrings` / `observables` selon le résultat effectivement fourni ; réserver `raw_IQ` ou `integrated_IQ` aux sources qui exposent réellement ces mesures."
+    }
+  ],
+  "discovery_strategy": {
+    "primary_repositories": [
+      "https://zenodo.org",
+      "https://data.nist.gov",
+      "https://catalog.data.gov",
+      "https://figshare.com",
+      "https://datadryad.org",
+      "https://indahl.ai/qia/data"
+    ],
+    "search_queries": [
+      "\"superconducting qubit\" \"IQ data\" dataset",
+      "\"heterodyne IQ\" transmon data CSV",
+      "\"single-shot readout\" superconducting qubit dataset",
+      "\"qubit readout\" HDF5 experimental data",
+      "\"qubit time traces\" open dataset",
+      "\"quantum trajectory\" experimental dataset qubit",
+      "\"Josephson pulse generator\" IQ data",
+      "\"transmon\" readout raw data Zenodo"
+    ],
+    "screening_fields": [
+      "source_url",
+      "doi",
+      "publisher",
+      "authors",
+      "publication_date",
+      "dataset_version",
+      "license",
+      "device_platform",
+      "qubit_type",
+      "experimental_or_simulated",
+      "signal_type",
+      "format",
+      "file_size",
+      "sampling_rate",
+      "time_unit",
+      "channel_names",
+      "readme_present",
+      "raw_or_averaged",
+      "measurement_level",
+      "citation"
+    ],
+    "selection_rule": "Ne conserver dans la bibliothèque AETHER-Q que les jeux dont la provenance, la licence, le type de signal et les unités sont documentés. Les autres peuvent apparaître dans une liste de découverte, mais pas dans le catalogue expérimental validé."
+  },
+  "normalized_data_contract": {
+    "schema_version": "aetherq.dataset.v1",
+    "dataset_manifest": {
+      "dataset_id": "string",
+      "title": "string",
+      "source_name": "string",
+      "source_url": "uri",
+      "doi": "string|null",
+      "citation": "string|null",
+      "license": "string|null",
+      "retrieved_at_utc": "ISO-8601",
+      "file_name": "string",
+      "file_sha256": "hex",
+      "provenance_class": "experimental|simulation|derived|unknown",
+      "signal_kind": "raw_iq_waveform|integrated_iq|averaged_iq_sweep|shot_counts|bitstrings|state_probabilities|pulse_envelope|derived_series|unknown",
+      "device_platform": "string|null",
+      "qubit_type": "string|null",
+      "measurement_level": "0|1|2|null",
+      "sampling_rate_hz": "number|null",
+      "time_unit": "s|ms|us|ns|unknown",
+      "amplitude_unit": "V|mV|normalized|unknown",
+      "channel_mapping": {
+        "time": "string|null",
+        "I": "string|null",
+        "Q": "string|null",
+        "shot_id": "string|null",
+        "state": "string|null",
+        "value": "string|null"
+      },
+      "blind_test": "boolean",
+      "preprocessing": [
+        "string"
+      ],
+      "notes": [
+        "string"
+      ]
+    },
+    "normalized_rows": {
+      "sample_index": "integer",
+      "time_s": "number|null",
+      "I": "number|null",
+      "Q": "number|null",
+      "value": "number|null",
+      "shot_id": "string|integer|null",
+      "state_label": "string|integer|null",
+      "sweep_id": "string|integer|null",
+      "metadata": "object"
+    },
+    "rules": [
+      "Ne jamais inventer un taux d'échantillonnage, une unité, une fréquence porteuse ou un mapping de colonnes.",
+      "Si le dataset est moyenné, conserver signal_kind=averaged_iq_sweep.",
+      "Si les données sont des comptes ou bitstrings, ne pas les transformer en I/Q.",
+      "Conserver les fichiers originaux en lecture seule ; les données normalisées sont une dérivation traçable.",
+      "Le champ provenance_class doit toujours être explicite ; utiliser unknown lorsque l'information manque.",
+      "En mode aveugle, masquer les labels de classe à l'algorithme d'analyse jusqu'au scellement du rapport."
+    ]
+  },
+  "application_integration": {
+    "integration_approach": "Étendre l'importeur et le stockage existants après inspection du code ; ne pas remplacer l'application ni modifier les algorithmes physiques sans demande explicite.",
+    "ui": [
+      {
+        "component": "Data Library",
+        "features": [
+          "Catalogue local de datasets",
+          "Origine et badge de provenance",
+          "Taille, format, date, licence et citation",
+          "Actions : prévisualiser, importer, lancer un test aveugle, supprimer une copie locale"
+        ]
+      },
+      {
+        "component": "Blind Import",
+        "features": [
+          "Drag-and-drop et sélection de fichier",
+          "Prévisualisation des colonnes et des premières lignes",
+          "Sélection manuelle du signal et du temps",
+          "Mapping des colonnes I/Q ou variable scalaire",
+          "Détection des unités sans les deviner",
+          "Rapport de validation avant analyse"
+        ]
+      }
+    ],
+    "formats_to_support": [
+      {
+        "format": "CSV",
+        "handling": "Parser streaming ou par chunks pour les gros fichiers ; aperçu, détection séparateur et mapping manuel."
+      },
+      {
+        "format": "JSON",
+        "handling": "Accepter tableau d'objets, objets avec metadata/data, et JSON Lines ; validation de schéma."
+      },
+      {
+        "format": "TXT",
+        "handling": "Import de séries numériques avec configuration explicite du séparateur, colonnes et unités."
+      },
+      {
+        "format": "ZIP",
+        "handling": "Lister les fichiers ; extraction sélective ; ne jamais exécuter les scripts ou notebooks contenus."
+      },
+      {
+        "format": "H5/HDF5",
+        "handling": "Ajouter un adaptateur HDF5 si compatible avec le runtime ; afficher groupes, datasets, dimensions et attributs avant sélection."
+      },
+      {
+        "format": "MAT",
+        "handling": "Ajouter un parseur MATLAB compatible avec les versions rencontrées ou proposer une conversion hors ligne en HDF5/CSV avec journal de conversion."
+      },
+      {
+        "format": "XLS/XLSX",
+        "handling": "Importer feuilles et plages ; exiger sélection de la feuille et des colonnes."
+      },
+      {
+        "format": "NPY/NPZ",
+        "handling": "Importer tableaux NumPy en identifiant dtype, shape et unités manquantes ; ne pas désérialiser de pickle arbitraire."
+      }
+    ],
+    "processing": [
+      "Calculer SHA-256 du fichier original.",
+      "Enregistrer un manifeste source et la version de l'adaptateur.",
+      "Inspecter format et métadonnées sans analyser automatiquement la physique.",
+      "Afficher le mapping proposé et demander validation si ambigu.",
+      "Créer une copie normalisée.",
+      "Vérifier valeurs finies, dimensions, monotonicité temporelle, trous, doublons et taille.",
+      "Garder distincts les canaux I et Q, les shots, les sweeps et les labels d'état.",
+      "Créer une entrée de bibliothèque et un identifiant stable.",
+      "Lancer les diagnostics uniquement après confirmation du mapping."
+    ],
+    "performance": [
+      "Ne pas charger une archive proche de 1 Go entièrement en mémoire dans le navigateur.",
+      "Utiliser streaming, chunks, Web Worker ou traitement backend selon le framework existant.",
+      "Afficher progression, annulation, taille totale et espace disque requis.",
+      "Mettre les grandes données en cache local ou stockage applicatif existant ; ne pas créer un backend cloud payant sans demande."
+    ],
+    "blind_test": [
+      "Séparer les métadonnées visibles par l'utilisateur des labels masqués à l'analyse.",
+      "Sceller les paramètres et le pipeline avant de révéler la provenance ou la classe.",
+      "Conserver les fichiers source et leurs empreintes.",
+      "Le rapport final doit préciser que l'aveugle est relatif à l'information effectivement masquée."
+    ]
+  },
+  "quality_gates": [
+    {
+      "gate": "G0_PROVENANCE",
+      "checks": [
+        "Source, licence, date/version, format et type de signal renseignés ou explicitement inconnus.",
+        "SHA-256 calculé et conservé.",
+        "Simulation et expérience séparées."
+      ]
+    },
+    {
+      "gate": "G1_SCHEMA",
+      "checks": [
+        "Dimensions et colonnes cohérentes.",
+        "Unités et fréquence d'échantillonnage renseignées ou nulles.",
+        "Aucune conversion silencieuse de bitstrings en IQ.",
+        "Aucun dataset moyenné étiqueté raw."
+      ]
+    },
+    {
+      "gate": "G2_NUMERICAL",
+      "checks": [
+        "Aucune valeur NaN/Inf sans journal d'exclusion.",
+        "Temps monotone si le temps est fourni.",
+        "Échantillons manquants et doublons rapportés.",
+        "Dimensions minimales requises par chaque analyse contrôlées."
+      ]
+    },
+    {
+      "gate": "G3_ANALYSIS",
+      "checks": [
+        "Paramètres AMI/FNN/Takens consignés.",
+        "Tests surrogate et hypothèse nulle consignés.",
+        "Incertitudes et limites d'échantillonnage affichées.",
+        "Persistance H1 décrite comme géométrie cyclique, jamais comme preuve de non-localité.",
+        "Mémoire temporelle distinguée de la non-localité spatiale et de la violation de Bell."
+      ]
+    }
+  ],
+  "acceptance_tests": [
+    "Importer le jeu NIST 2023 et confirmer que les données IQ moyennées sont étiquetées averaged_iq_sweep.",
+    "Importer une ressource HDF5 NIST 2026 et inspecter groupes, dimensions et attributs avant mapping.",
+    "Importer un CSV IQ externe avec colonnes I et Q et conserver les colonnes originales.",
+    "Importer un jeu simulé et vérifier provenance_class=simulation.",
+    "Importer une archive ZIP sans exécuter de notebook ou script inclus.",
+    "Refuser une série sans mapping explicite si plusieurs colonnes numériques sont ambiguës.",
+    "Vérifier SHA-256 stable pour le même fichier.",
+    "Vérifier que le mode aveugle masque les labels jusqu'au rapport scellé.",
+    "Vérifier qu'aucun verdict de non-localité n'est produit à partir de H1, Koopman ou d'un Lyapunov positif isolé.",
+    "Vérifier l'absence de régression sur les formats CSV, JSON et TXT déjà supportés."
+  ],
+  "implementation_sequence": [
+    "Étape 1 : inspecter le dépôt, le framework, les composants de l'importeur et le stockage actuels.",
+    "Étape 2 : créer une branche de travail et documenter le schéma actuel avant modification.",
+    "Étape 3 : implémenter le manifeste normalisé et les contrôles de provenance.",
+    "Étape 4 : importer en priorité le jeu NIST 2023 CSV/JSON et un jeu synthétique témoin.",
+    "Étape 5 : ajouter HDF5, MAT, XLSX et ZIP selon les dépendances compatibles avec l'application.",
+    "Étape 6 : ajouter le catalogue et le mapping utilisateur dans l'interface.",
+    "Étape 7 : ajouter tests unitaires, tests d'intégration et test navigateur.",
+    "Étape 8 : produire une documentation des fichiers réellement importés, des conversions et des limites.",
+    "Étape 9 : ne fusionner qu'après tests réussis et comparaison visuelle avec l'interface existante."
+  ],
+  "gemini_execution_prompt": "Tu es l'agent d'ingénierie chargé d'étendre AETHER-Q. Commence par inspecter le dépôt réel et identifier le framework, l'importeur existant, les modèles de données et les tests. N'invente pas de fichiers ni d'API. Utilise ce document JSON comme spécification. Recherche les datasets listés et vérifie chaque archive/README avant de les déclarer compatibles. Implémente l'intégration par petits changements, conserve l'interface existante, les fichiers originaux et la provenance. Le premier objectif est d'importer correctement le dataset NIST 2023 contenant les tensions IQ hétérodynes moyennées et ses données de simulation en deux classes distinctes. Ensuite, ajoute un adaptateur pour les ressources NIST 2026 après inspection des types de fichiers. L'interface doit accepter les formats réellement nécessaires, prévisualiser les colonnes, demander un mapping explicite et signaler les inconnues. N'attribue jamais de taux d'échantillonnage, unité, état quantique ou caractère raw qui ne soit pas documenté. Ne modifie pas les algorithmes de chaos, TDA, Koopman ou tomographie sauf nécessité directe de l'import, et justifie chaque changement. Ajoute les tests d'acceptation listés. Présente un résumé des fichiers modifiés, des dépendances ajoutées, des datasets vraiment importés, des tests exécutés et des limites restantes. N'affirme pas qu'un jeu a été intégré tant que son import réel et ses tests ne sont pas passés.",
+  "gemini_api": {
+    "model_id": "gemini-4-hydrogen",
+    "official_guide": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen",
+    "python_sdk": "google-genai",
+    "minimum_sdk_for_interactions_auto_continuation": "2.34.0",
+    "typescript_sdk_minimum_for_interactions_auto_continuation": "@google/genai >= 2.32.0",
+    "structured_output_requirements": {
+      "response_mime_type": "application/json",
+      "response_schema": "Définir un schéma JSON Schema/Pydantic/Zod côté appel API ; le mode JSON seul n'impose pas entièrement le schéma."
+    },
+    "python_example": "from google import genai\nfrom google.genai import types\n\nclient = genai.Client(enterprise=True, project=\"PROJECT_ID\", location=\"global\")\nresponse = client.models.generate_content(\n    model=\"gemini-4-hydrogen\",\n    contents=\"Inspecte le dépôt AETHER-Q et applique la spécification JSON jointe.\",\n    config=types.GenerateContentConfig(\n        thinking_config=types.ThinkingConfig(thinking_level=\"HIGH\"),\n        response_mime_type=\"application/json\",\n        response_schema=YOUR_PYDANTIC_SCHEMA,\n    ),\n)\nprint(response.text)",
+    "note": "Le client Vertex/Agent Platform requiert un projet Google Cloud et une authentification (ADC ou clé appropriée). Si l'utilisateur utilise AI Studio/Gemini API standard, adapter l'initialisation du client à ce mode d'accès ; ne pas mélanger les deux modes d'authentification."
+  },
+  "source_references": [
+    {
+      "claim": "NIST 2023 décrit des tensions IQ hétérodynes moyennées et des données de simulation, avec ZIP et README.",
+      "url": "https://catalog.data.gov/dataset/coherence-limited-digital-control-of-a-superconducting-qubit-using-a-josephson-pulse-gener",
+      "reference": "turn257223view1"
+    },
+    {
+      "claim": "NIST 2026 présente 29 ressources expérimentales et de simulation, dont HDF5, XLS et notebooks.",
+      "url": "https://catalog.data.gov/dataset/data-for-millimeter-wave-readout-of-a-superconducting-qubit",
+      "reference": "turn257223view0"
+    },
+    {
+      "claim": "Zenodo 2023 single-shot dataset, archive annoncée à 922.9 MB, données et code de figures.",
+      "url": "https://zenodo.org/records/10000511",
+      "reference": "turn139395search6"
+    },
+    {
+      "claim": "Zenodo 2025 dataset de couplage longitudinal/non-linéaire, fichiers MAT et DOI.",
+      "url": "https://zenodo.org/records/15957274",
+      "reference": "turn257223view2"
+    },
+    {
+      "claim": "Catalogue tiers de jeux quantum-device avec formats et liens vers les dépôts.",
+      "url": "https://indahl.ai/qia/data",
+      "reference": "turn257223view4"
+    },
+    {
+      "claim": "Gemini 4 Hydrogen model ID, SDK, configuration et sortie structurée.",
+      "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/guides/gemini-4-hydrogen",
+      "reference": "turn257223view5"
+    },
+    {
+      "claim": "Qiskit 2.0 retire qiskit.pulse et mentionne la fin de l'accès pulse-level sur les QPU IBM.",
+      "url": "https://quantum.cloud.ibm.com/docs/en/guides/qiskit-2.0",
+      "reference": "turn139395search0"
+    }
+  ]
+}

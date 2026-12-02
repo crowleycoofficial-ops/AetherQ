@@ -1,0 +1,6 @@
+{
+  "name": "AETHER-Q | Quantum Chaos & Decoherence Decoder",
+  "description": "Plateforme d'ingestion multi-QPU, reconstruction de l'espace des phases de Takens, analyse chaotique non linéaire (Lyapunov) et détection topologique de structures cachées (TDA).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
