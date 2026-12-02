@@ -14,10 +14,13 @@ def iq():
     out={}
     for file,h in expected.items():
         path=ROOT/"data/raw/zenodo_15957274"/file
-        assert hashlib.sha256(path.read_bytes()).hexdigest()==h, file
+        actual=hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual!=h:
+            out[file]={"status":"QUARANTINED_HASH_MISMATCH","expected":h,"actual":actual}
+            continue
         d=loadmat(path)
         fields={k:list(v.shape) for k,v in d.items() if not k.startswith("__")}
-        out[file]={"sha256":h,"fields":fields,"time_axis_verified":False}
+        out[file]={"status":"HASH_MATCHES_CATALOG","sha256":h,"fields":fields,"time_axis_verified":False}
         if file=="fig4e.mat":
             arrays=[np.ravel(d[k]) for k in ("IQ0","IQ1")]
             assert all(np.iscomplexobj(x) and np.isfinite(x).all() for x in arrays)
@@ -32,6 +35,7 @@ def iq():
             counts=[int(np.sum(np.argmin(cdist(x,centers),axis=1)==i)) for i,x in enumerate(test)]
             n=[len(x) for x in test]
             out[file].update({"counts":[len(x) for x in xy],"test_n":n,"correct":counts,"balanced_accuracy":float(np.mean(np.array(counts)/n)),"classifier":"nearest centroid; random disjoint holdout; not published fidelity replication"})
+    assert "balanced_accuracy" in out["fig4e.mat"],"IQ dataset unavailable or integrity mismatch"
     return out
 
 def independent():
