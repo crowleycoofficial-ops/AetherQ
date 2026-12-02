@@ -22,11 +22,11 @@ async function bootstrap(): Promise<void> {
   app.disable('x-powered-by');
   app.use((req,res,next)=>{
     res.setHeader('Cache-Control','no-store');
-    if (localDev && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '') && !accessToken) return next();
-    if (accessToken.length<24) return res.status(503).json({error:'AETHERQ_ACCESS_TOKEN absent ou trop court.'});
+    const localAccess=localDev && ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '') && !accessToken;
+    if (!localAccess && accessToken.length<24) return res.status(503).json({error:'AETHERQ_ACCESS_TOKEN absent ou trop court.'});
     const expected='Basic '+Buffer.from('aetherq:'+accessToken).toString('base64');
     const digest=(s:string)=>createHash('sha256').update(s).digest();
-    if (!timingSafeEqual(digest(req.headers.authorization || ''),digest(expected))){
+    if (!localAccess && !timingSafeEqual(digest(req.headers.authorization || ''),digest(expected))){
       res.setHeader('WWW-Authenticate','Basic realm="AETHER-Q", charset="UTF-8"');
       return res.status(401).json({error:'Authentification requise.'});
     }
@@ -226,7 +226,7 @@ async function bootstrap(): Promise<void> {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('/{*splat}', (_req, res) => {
+    app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
