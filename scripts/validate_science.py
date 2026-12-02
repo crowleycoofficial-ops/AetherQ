@@ -10,7 +10,7 @@ sys.path.insert(0,str(ROOT/"src/server_runtime/python_worker"))
 import scientific_worker as w
 
 def iq():
-    expected={"fig4c.mat":"3553dca193e7c3d9ad378b1c609d99341759bf48c66f3efb0649117b84c534bf","fig4e.mat":"8fb5bbf6fe6237f4c9ca96d502db56576b120e042ca8915de112be1eabfd8f06","fig3.mat":"569c7344256ed9d16fbfd193a345a4be7abf2903ac354a342763886771880"}
+    expected={"fig4c.mat":"3553dca193e7c3d9ad378b1c609d99341759bf48c66f3efb0649117b84c534bf","fig4e.mat":"8fb5bbf6fe6237f4c9ca96d502db56576b120e042ca8915de112be1eabfd8f06","fig3.mat":"569c7344256ed9d16fbfd193a345a4be7abf2903ac354a342763783886771880"}
     out={}
     for file,h in expected.items():
         path=ROOT/"data/raw/zenodo_15957274"/file
