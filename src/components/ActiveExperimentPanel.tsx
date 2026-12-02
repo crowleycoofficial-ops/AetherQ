@@ -213,7 +213,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
 
   const activeSeriesContext = useMemo(() => {
     const targetSim =
-      activeDataset && activeDataset.rows.length >= 40
+      activeDataset
         ? analyzeNormalizedDataset(activeDataset, isBlindMasked ? maskedTitle : undefined)
         : simulation;
     const title = isBlindMasked
@@ -224,7 +224,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
       ? undefined
       : activeDataset?.manifest.file_sha256;
     return {
-      series: targetSim.rawTimeSeries.slice(0, 260),
+      series: targetSim.rawTimeSeries,
       title,
       provenance,
       sha256,
@@ -362,6 +362,7 @@ export const ActiveExperimentPanel: React.FC<ActiveExperimentPanelProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          includeSyntheticControls: true, // Explicit reference-control mode, not independent experimental datasets.
           datasets: [
             {
               title: activeSeriesContext.title,
