@@ -26,7 +26,7 @@ import struct
 import time
 from typing import Any, Dict, List, Sequence, Tuple
 
-ALGORITHM_VERSION = "aetherq.sci_worker.v2.1.0"
+ALGORITHM_VERSION = "aetherq.sci_worker.v2.2.0"
 MAX_SAMPLES = 100000
 
 def checked_series(series, minimum=40):
@@ -250,7 +250,7 @@ def _fft_surrogate(series: Sequence[float], rng: random.Random) -> List[float]:
     randomized = [0j] * n
     randomized[0] = spec[0]
     half = n // 2
-    for k in range(1, half):
+    for k in range(1, (n + 1) // 2):
         phase = rng.uniform(0.0, 2.0 * math.pi)
         mag = abs(spec[k])
         val = mag * complex(math.cos(phase), math.sin(phase))
@@ -308,7 +308,8 @@ def _analyze_series_core(
     surr_lambdas: List[float] = []
     for _ in range(max(3, num_surrogates)):
         surr_series = _fft_surrogate(clean, rng)
-        surr_tau = min(tau, max(1, (len(surr_series) - 14) // max(1, m - 1)))
+        surr_tau = _estimate_ami_tau(surr_series) if tau_mode == "ami" else max(1,int(fixed_tau))
+        surr_tau = min(surr_tau, max(1, (len(surr_series) - 16) // max(1, m - 1)))
         surr_traj = _takens_embed(surr_series, tau=surr_tau, m=m)
         surr_lambdas.append(_estimate_rosenstein_lambda(surr_traj, theiler_window=max(4, surr_tau)))
 
