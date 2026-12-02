@@ -26,7 +26,7 @@ class TestScientificWorker(unittest.TestCase):
     def test_health_ping(self) -> None:
         res = invoke_worker("health_ping", {})
         self.assertTrue(res["ok"])
-        self.assertEqual(res["algorithmVersion"], "aetherq.sci_worker.v2.1.0")
+        self.assertEqual(res["algorithmVersion"], "aetherq.sci_worker.v2.2.0")
 
     def test_experiment_a_signatures_and_negative_control(self) -> None:
         res = invoke_worker("experiment_a_signatures", {"title": "Synthetic test", "series": [math.sin(i/9) for i in range(240)], "provenance":"simulation"})
