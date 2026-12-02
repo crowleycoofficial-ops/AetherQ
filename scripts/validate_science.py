@@ -15,12 +15,16 @@ def iq():
     for file,h in expected.items():
         path=ROOT/"data/raw/zenodo_15957274"/file
         actual=hashlib.sha256(path.read_bytes()).hexdigest()
-        if actual!=h:
+        if not isinstance(h,str) or len(h)!=64 or len(actual)!=64:
+            raise AssertionError("Invalid digest format")
+        if actual != h:
             out[file]={"status":"QUARANTINED_HASH_MISMATCH","expected":h,"actual":actual}
             continue
         d=loadmat(path)
         fields={k:list(v.shape) for k,v in d.items() if not k.startswith("__")}
         out[file]={"status":"HASH_MATCHES_CATALOG","sha256":h,"fields":fields,"time_axis_verified":False}
+        if file=="fig3.mat":
+            out[file]["scope"]="derived_frequency_sweep_only; excluded from time-series and IQ readout validation"
         if file=="fig4e.mat":
             arrays=[np.ravel(d[k]) for k in ("IQ0","IQ1")]
             assert all(np.iscomplexobj(x) and np.isfinite(x).all() for x in arrays)
