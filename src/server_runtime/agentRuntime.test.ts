@@ -248,6 +248,7 @@ test('SR-05: AetherQServerRuntime exécute Expériences A/B/C sur worker Python,
     assert.ok(expA.result.ledgerEntry && expA.result.ledgerEntry.seq >= 1);
 
     const expB = await runtime1.runExperimentB({
+      includeSyntheticControls: true,
       datasets: [
         {
           title: 'Rössler Actif',
